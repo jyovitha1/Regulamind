@@ -16,10 +16,25 @@ def split_sentences(text: str) -> list[str]:
 def extract_requirements(chunks: list[dict]) -> list[dict]:
     requirements = []
     for chunk in chunks:
+        lines = chunk["text"].splitlines()
+        table_lines = [line for line in lines if "|" in line or "\t" in line]
+        candidates = []
+        table_sentences = set()
         for sentence in split_sentences(chunk["text"]):
+            candidates.append(sentence)
+        for table_line in table_lines:
+            for table_sentence in re.split(r"\||\t", table_line):
+                cleaned = re.sub(r"^[-:*#\s]+|[-:*#\s]+$", "", table_sentence).strip()
+                if cleaned:
+                    candidates.append(cleaned)
+                    table_sentences.add(cleaned)
+        seen = set()
+        for sentence in candidates:
             match = REQUIREMENT_PATTERN.search(sentence)
-            if not match:
+            sentence = re.sub(r"^[-:*#\s]+|[-:*#\s]+$", "", sentence).strip()
+            if not match or not sentence or sentence in seen:
                 continue
+            seen.add(sentence)
             requirements.append({
                 "id": str(uuid.uuid4()),
                 "document_id": chunk["document_id"],
@@ -28,60 +43,99 @@ def extract_requirements(chunks: list[dict]) -> list[dict]:
                 "chunk_id": chunk["id"],
                 "sentence": sentence,
                 "modal_verb": match.group(1).lower(),
+                "source_type": "table" if sentence in table_sentences else "text",
             })
     return requirements
 
 
 def compare_requirements(base: list[dict], candidate: list[dict]) -> list[dict]:
-    base_by_text = {item["sentence"]: item for item in base}
-    candidate_by_text = {item["sentence"]: item for item in candidate}
     findings = []
+    base_sections = {item.get("section") or "Unsectioned": [] for item in base}
+    candidate_sections = {item.get("section") or "Unsectioned": [] for item in candidate}
+    for item in base:
+        base_sections[item.get("section") or "Unsectioned"].append(item)
+    for item in candidate:
+        candidate_sections[item.get("section") or "Unsectioned"].append(item)
 
-    for sentence, current in base_by_text.items():
-        if sentence in candidate_by_text:
-            continue
-        closest = max(
-            candidate_by_text,
-            key=lambda text: SequenceMatcher(None, sentence.lower(), text.lower()).ratio(),
+    matched_candidate_sections = set()
+    for base_section, base_items in base_sections.items():
+        candidate_section = max(
+            candidate_sections,
+            key=lambda section: SequenceMatcher(
+                None, base_section.lower(), section.lower()
+            ).ratio(),
             default=None,
         )
-        if closest and SequenceMatcher(None, sentence.lower(), closest.lower()).ratio() >= 0.72:
-            findings.append({
-                "id": str(uuid.uuid4()),
-                "status": "changed",
-                "base_requirement": current,
-                "candidate_requirement": candidate_by_text[closest],
-                "base_text": sentence,
-                "candidate_text": closest,
-            })
+        ratio = (
+            SequenceMatcher(None, base_section.lower(), candidate_section.lower()).ratio()
+            if candidate_section is not None else 0
+        )
+        if candidate_section is not None and ratio >= 0.72:
+            matched_candidate_sections.add(candidate_section)
+            candidate_items = candidate_sections[candidate_section]
         else:
+            candidate_items = []
+
+        base_by_text = {item["sentence"]: item for item in base_items}
+        candidate_by_text = {item["sentence"]: item for item in candidate_items}
+        for sentence, current in base_by_text.items():
+            if sentence in candidate_by_text:
+                continue
+            closest = max(
+                candidate_by_text,
+                key=lambda text: SequenceMatcher(None, sentence.lower(), text.lower()).ratio(),
+                default=None,
+            )
+            similarity = (
+                SequenceMatcher(None, sentence.lower(), closest.lower()).ratio()
+                if closest else 0
+            )
             findings.append({
                 "id": str(uuid.uuid4()),
-                "status": "removed",
+                "status": "changed" if closest and similarity >= 0.72 else "removed",
                 "base_requirement": current,
-                "candidate_requirement": None,
+                "candidate_requirement": candidate_by_text[closest] if closest and similarity >= 0.72 else None,
                 "base_text": sentence,
-                "candidate_text": None,
+                "candidate_text": closest if closest and similarity >= 0.72 else None,
+                "section": base_section,
+            })
+        for sentence, current in candidate_by_text.items():
+            if sentence in base_by_text:
+                continue
+            closest = max(
+                base_by_text,
+                key=lambda text: SequenceMatcher(None, sentence.lower(), text.lower()).ratio(),
+                default=None,
+            )
+            similarity = (
+                SequenceMatcher(None, sentence.lower(), closest.lower()).ratio()
+                if closest else 0
+            )
+            if closest and similarity >= 0.72:
+                continue
+            findings.append({
+                "id": str(uuid.uuid4()),
+                "status": "added",
+                "base_requirement": None,
+                "candidate_requirement": current,
+                "base_text": None,
+                "candidate_text": sentence,
+                "section": candidate_section,
             })
 
-    for sentence, current in candidate_by_text.items():
-        if sentence in base_by_text:
+    for section, items in candidate_sections.items():
+        if section in matched_candidate_sections:
             continue
-        closest = max(
-            base_by_text,
-            key=lambda text: SequenceMatcher(None, sentence.lower(), text.lower()).ratio(),
-            default=None,
-        )
-        if closest and SequenceMatcher(None, sentence.lower(), closest.lower()).ratio() >= 0.72:
-            continue
-        findings.append({
-            "id": str(uuid.uuid4()),
-            "status": "added",
-            "base_requirement": None,
-            "candidate_requirement": current,
-            "base_text": None,
-            "candidate_text": sentence,
-        })
+        for item in items:
+            findings.append({
+                "id": str(uuid.uuid4()),
+                "status": "added",
+                "base_requirement": None,
+                "candidate_requirement": item,
+                "base_text": None,
+                "candidate_text": item["sentence"],
+                "section": section,
+            })
     return findings
 
 

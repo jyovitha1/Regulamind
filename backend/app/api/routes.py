@@ -1,5 +1,6 @@
 import datetime
 import json
+import re
 from pathlib import Path
 from urllib.parse import quote
 
@@ -632,25 +633,28 @@ def review_requirement(request: RequirementReviewRequest):
 
 @router.post("/api/evaluation/run")
 def run_evaluation(request: EvaluationRequest):
-    expected = {
-        (item.get("base_text"), item.get("candidate_text"), item.get("status"))
-        for item in request.expected_findings
-    }
-    predicted = {
-        (item.get("base_text"), item.get("candidate_text"), item.get("status"))
-        for item in request.predicted_findings
-    }
+    def key(item: dict):
+        return (
+            re.sub(r"\s+", " ", str(item.get("base_text") or "")).strip().lower(),
+            re.sub(r"\s+", " ", str(item.get("candidate_text") or "")).strip().lower(),
+            str(item.get("status") or "").lower(),
+        )
+
+    expected = {key(item) for item in request.expected_findings}
+    predicted = {key(item) for item in request.predicted_findings}
     true_positives = len(expected & predicted)
     false_positives = len(predicted - expected)
     false_negatives = len(expected - predicted)
     precision = true_positives / (true_positives + false_positives) if true_positives + false_positives else 0.0
     recall = true_positives / (true_positives + false_negatives) if true_positives + false_negatives else 0.0
+    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
     return {
         "true_positives": true_positives,
         "false_positives": false_positives,
         "false_negatives": false_negatives,
         "precision": precision,
         "recall": recall,
+        "f1": f1,
     }
 
 

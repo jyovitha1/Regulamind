@@ -77,7 +77,11 @@ def _metadata_for_evidence(evidence_item) -> dict:
 
 
 def verify_claim(claim: str, evidence_passages: list) -> dict:
-    clean_claim = re.sub(r"\[?(?:Source|source)\s*\d+\]?|(?:\[【]\d+[】\]])", "", claim).strip()
+    clean_claim = re.sub(
+        r"\[?(?:Source|source)\s*\d+\]?|[【\[]\d+[】\]]",
+        "",
+        claim,
+    ).strip()
     claim = clean_claim or claim
     if not evidence_passages:
         return {
@@ -140,7 +144,13 @@ def verify_answer(answer: str, evidence_passages: list) -> dict:
     extracted_claims = split_claims(answer)
     claims = []
     for claim in extracted_claims:
-        cited = [int(value) for value in re.findall(r"(?:Source|source)\s*(\d+)", claim)]
+        cited = [
+            int(value)
+            for value in (
+                re.findall(r"(?:Source|source)\s*(\d+)", claim)
+                + re.findall(r"[【\[](\d+)[】\]]", claim)
+            )
+        ]
         evidence_for_claim = evidence_passages
         if cited:
             evidence_for_claim = [
