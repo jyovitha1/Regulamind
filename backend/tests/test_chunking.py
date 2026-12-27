@@ -66,3 +66,11 @@ def test_generate_and_list_document_chunks():
     assert all(chunk["page_number"] is not None for chunk in chunks.json())
 
     client.delete(f"/api/documents/{document_id}")
+
+
+def test_fixed_window_does_not_split_dose_quantity():
+    from app.chunking.chunkers import fixed_window
+
+    text = "The recommended dose is 125 mg/kg once daily."
+    chunks = fixed_window(text, chunk_size=24, overlap=3)
+    assert "125 mg/kg" in " ".join(chunk["text"] for chunk in chunks)

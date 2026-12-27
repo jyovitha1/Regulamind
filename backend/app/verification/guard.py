@@ -47,8 +47,6 @@ def normalize_markdown(answer: str) -> list[str]:
             continue
         line = re.sub(r"^#{1,6}\s*", "", line)
         line = re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)", "", line)
-        line = re.sub(r"\[(?:Source|source)\s*\d+\]", "", line)
-        line = re.sub(r"\b(?:Source|source)\s*\d+\b", "", line)
         line = re.sub(r"\*{1,3}|`", "", line)
         lines.append(line)
     return lines
@@ -79,6 +77,8 @@ def _metadata_for_evidence(evidence_item) -> dict:
 
 
 def verify_claim(claim: str, evidence_passages: list) -> dict:
+    clean_claim = re.sub(r"\[?(?:Source|source)\s*\d+\]?|(?:\[【]\d+[】\]])", "", claim).strip()
+    claim = clean_claim or claim
     if not evidence_passages:
         return {
             "claim": claim,
@@ -137,7 +137,17 @@ def verify_claim(claim: str, evidence_passages: list) -> dict:
 
 
 def verify_answer(answer: str, evidence_passages: list) -> dict:
-    claims = [verify_claim(claim, evidence_passages) for claim in split_claims(answer)]
+    extracted_claims = split_claims(answer)
+    claims = []
+    for claim in extracted_claims:
+        cited = [int(value) for value in re.findall(r"(?:Source|source)\s*(\d+)", claim)]
+        evidence_for_claim = evidence_passages
+        if cited:
+            evidence_for_claim = [
+                item for item in evidence_passages
+                if isinstance(item, dict) and item.get("source") in cited
+            ] or evidence_passages
+        claims.append(verify_claim(claim, evidence_for_claim))
     statuses = Counter(claim["status"] for claim in claims)
     return {
         "answer": answer,

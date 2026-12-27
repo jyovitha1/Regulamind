@@ -48,7 +48,7 @@ type AuditRecord = {
 }
 
 const API_URL = 'http://127.0.0.1:8000'
-const NAV = ['Overview', 'Ask', 'Compare', 'Gap analysis', 'Audit']
+const NAV = ['Overview', 'Ask', 'Compare', 'Gap analysis', 'Requirements', 'Versions', 'Evaluation', 'Audit']
 
 const apiFetch = (input: string, init?: RequestInit) => {
   const headers = new Headers(init?.headers)
@@ -241,6 +241,12 @@ function App() {
   const [authRequired, setAuthRequired] = useState(false)
   const [accessKey, setAccessKey] = useState('')
   const [authFeedback, setAuthFeedback] = useState('')
+  const [requirementsDocument, setRequirementsDocument] = useState('')
+  const [requirements, setRequirements] = useState<Array<{id:string; section:string; page_number:number|null; sentence:string; modal_verb:string}>>([])
+  const [versionBase, setVersionBase] = useState('')
+  const [versionCandidate, setVersionCandidate] = useState('')
+  const [versionFindings, setVersionFindings] = useState<Array<{id:string; status:string; base_text?:string|null; candidate_text?:string|null; review_status?:string}>>([])
+  const [evaluationResult, setEvaluationResult] = useState<Record<string, number | string> | null>(null)
 
   const loadDocuments = async () => {
     setDocumentsLoading(true)
@@ -403,6 +409,52 @@ function App() {
     setLoading(false)
     if (!response.ok) return setMessage('Unable to run gap analysis.')
     setGap(await response.json())
+  }
+
+  const extractRequirements = async () => {
+    if (!requirementsDocument) return setMessage('Select a document.')
+    setLoading(true)
+    const response = await apiFetch(`${API_URL}/api/documents/${requirementsDocument}/requirements/extract`, { method: 'POST' })
+    setLoading(false)
+    if (!response.ok) return setMessage('Unable to extract requirements.')
+    const payload = await response.json()
+    setRequirements(payload.requirements ?? [])
+  }
+
+  const compareVersions = async () => {
+    if (!versionBase || !versionCandidate) return setMessage('Select base and candidate documents.')
+    setLoading(true)
+    const response = await apiFetch(`${API_URL}/api/documents/compare-versions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ base_document_id: versionBase, candidate_document_id: versionCandidate }),
+    })
+    setLoading(false)
+    if (!response.ok) return setMessage('Unable to compare document versions.')
+    const payload = await response.json()
+    setVersionFindings(payload.findings ?? [])
+  }
+
+  const reviewFinding = async (findingId: string, decision: 'accepted' | 'rejected') => {
+    const response = await apiFetch(`${API_URL}/api/requirements/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ finding_id: findingId, document_ids: [versionBase, versionCandidate].filter(Boolean), decision }),
+    })
+    if (!response.ok) return setMessage('Unable to record review.')
+    setVersionFindings((items) => items.map((item) => item.id === findingId ? { ...item, review_status: decision } : item))
+  }
+
+  const runEvaluation = async () => {
+    setLoading(true)
+    const response = await apiFetch(`${API_URL}/api/evaluation/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expected_findings: [], predicted_findings: versionFindings }),
+    })
+    setLoading(false)
+    if (!response.ok) return setMessage('Unable to run evaluation.')
+    setEvaluationResult(await response.json())
   }
 
   const exportPdf = async (title: string, content: unknown) => {
@@ -569,6 +621,49 @@ function App() {
         {active === 'Compare' && <section className="panel"><h2>Regulatory comparison</h2><div className="selectors"><select value={compareA} onChange={(event) => setCompareA(event.target.value)}><option value="">Select document A</option>{documents.map((document) => <option value={document.id} key={document.id}>{document.filename}</option>)}</select><select value={compareB} onChange={(event) => setCompareB(event.target.value)}><option value="">Select document B</option>{documents.map((document) => <option value={document.id} key={document.id}>{document.filename}</option>)}</select><button onClick={compare} disabled={loading}>Compare</button></div>{comparison && <><p className="disclaimer">{comparison.disclaimer}</p><button onClick={() => exportPdf('Regulatory comparison report', comparison)}>Export PDF</button><pre>{JSON.stringify(comparison.analysis, null, 2)}</pre><h3>Evidence</h3>{comparison.evidence?.map((item, index) => <details key={index}><summary>Evidence {index + 1}</summary><pre>{JSON.stringify(item, null, 2)}</pre></details>)}</>}</section>}
 
         {active === 'Gap analysis' && <section className="panel"><h2>Compliance gap analysis</h2><div className="selectors"><select value={gapDocument} onChange={(event) => setGapDocument(event.target.value)}><option value="">Select target document</option>{documents.map((document) => <option value={document.id} key={document.id}>{document.filename}</option>)}</select><select value={gapReference} onChange={(event) => setGapReference(event.target.value)}><option value="">Optional reference document</option>{documents.map((document) => <option value={document.id} key={document.id}>{document.filename}</option>)}</select><button onClick={analyzeGap} disabled={loading}>Analyze</button></div>{gap && <><p className="disclaimer">{gap.classification}</p><button onClick={() => exportPdf('Compliance gap analysis report', gap)}>Export PDF</button>{gap.narrative && <p>{gap.narrative}</p>}<pre>{JSON.stringify(gap.findings ?? [], null, 2)}</pre><h3>Supporting evidence</h3>{gap.evidence?.map((item, index) => <details key={index}><summary>Evidence {index + 1}</summary><pre>{JSON.stringify(item, null, 2)}</pre></details>)}</>}</section>}
+
+        {active === 'Requirements' && <section className="panel">
+          <h2>Extract regulatory requirements</h2>
+          <div className="selectors">
+            <select value={requirementsDocument} onChange={(event) => setRequirementsDocument(event.target.value)}>
+              <option value="">Select document</option>{documents.map((document) => <option value={document.id} key={document.id}>{document.filename}</option>)}
+            </select>
+            <button onClick={extractRequirements} disabled={loading}>Extract requirements</button>
+          </div>
+          {requirements.map((item) => <details key={item.id}>
+            <summary>{item.modal_verb.toUpperCase()} · {item.section} · Page {item.page_number ?? 'N/A'}</summary>
+            <p>{item.sentence}</p>
+          </details>)}
+          {requirements.length === 0 && <div className="empty">No extracted requirements yet.</div>}
+        </section>}
+
+        {active === 'Versions' && <section className="panel">
+          <h2>Document version comparison</h2>
+          <div className="selectors">
+            <select value={versionBase} onChange={(event) => setVersionBase(event.target.value)}>
+              <option value="">Base version</option>{documents.map((document) => <option value={document.id} key={document.id}>{document.filename}</option>)}
+            </select>
+            <select value={versionCandidate} onChange={(event) => setVersionCandidate(event.target.value)}>
+              <option value="">Candidate version</option>{documents.map((document) => <option value={document.id} key={document.id}>{document.filename}</option>)}
+            </select>
+            <button onClick={compareVersions} disabled={loading}>Compare versions</button>
+          </div>
+          {versionFindings.map((finding) => <article className="finding-card" key={finding.id}>
+            <strong>{finding.status}</strong>
+            {finding.base_text && <p><b>Base:</b> {finding.base_text}</p>}
+            {finding.candidate_text && <p><b>Candidate:</b> {finding.candidate_text}</p>}
+            <button onClick={() => reviewFinding(finding.id, 'accepted')}>Accept</button>
+            <button onClick={() => reviewFinding(finding.id, 'rejected')}>Reject</button>
+            {finding.review_status && <span> Review: {finding.review_status}</span>}
+          </article>)}
+        </section>}
+
+        {active === 'Evaluation' && <section className="panel">
+          <h2>Evaluation</h2>
+          <p>Run version-finding evaluation against expert-marked gold findings supplied through the API.</p>
+          <button onClick={runEvaluation} disabled={loading}>Evaluate current findings</button>
+          {evaluationResult && <pre>{JSON.stringify(evaluationResult, null, 2)}</pre>}
+        </section>}
 
         {active === 'Audit' && <section className="panel"><h2>Audit history</h2><div className="audit-filters"><input aria-label="Search audit" value={auditSearch} onChange={(event) => setAuditSearch(event.target.value)} placeholder="Search audit" /><select aria-label="Activity type" value={auditActivity} onChange={(event) => setAuditActivity(event.target.value)}><option value="">All activities</option><option>chat</option><option>comparison</option><option>gap_analysis</option></select><select aria-label="Document filter" value={auditDocument} onChange={(event) => setAuditDocument(event.target.value)}><option value="">All documents</option>{documents.map((document) => <option value={document.id} key={document.id}>{document.filename}</option>)}</select><input aria-label="From date" type="date" value={auditFrom} onChange={(event) => setAuditFrom(event.target.value)} /><input aria-label="To date" type="date" value={auditTo} onChange={(event) => setAuditTo(event.target.value)} /><button onClick={loadAudit}>Apply filters</button></div>{audit.length === 0 ? <div className="empty">No matching audit activity.</div> : audit.map((record) => <details className="audit-row" key={record.id}><summary>{record.activity_type} · {new Date(record.created_at).toLocaleString()}</summary><pre>{JSON.stringify({query: record.query, citations: record.citations, verification: record.verification, result: record.result}, null, 2)}</pre></details>)}</section>}
       </main>

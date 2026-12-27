@@ -21,6 +21,16 @@ def fixed_window(text: str, chunk_size: int = 1000, overlap: int = 150) -> list[
     start = 0
     while start < len(text):
         end = min(start + chunk_size, len(text))
+        if end < len(text):
+            # Keep numeric dose/quantity expressions intact when a window boundary falls inside them.
+            quantity_pattern = re.compile(
+                r"\b\d+(?:[.,]\d+)?\s*(?:mg(?:/kg)?|mcg|µg|ml|mL|l|g|iu|dose(?:s)?|tablets?)\b",
+                re.I,
+            )
+            for quantity in quantity_pattern.finditer(text):
+                if quantity.start() < end < quantity.end():
+                    end = quantity.end()
+                    break
         chunks.append({"text": text[start:end].strip(), "section_title": None})
         if end == len(text):
             break
