@@ -1,0 +1,36 @@
+﻿question,document,page,expected
+On what date was ICH Q9(R1) adopted under Step 4?,ICH_Q9R1,2,18 January 2023
+How is risk commonly defined?,ICH_Q9R1,5,Combination of the probability of occurrence of harm and the severity of that harm
+"When managing risk to product quality and availability, whose protection is of prime importance?",ICH_Q9R1,5,The patient
+Can digitalization and emerging technologies introduce new risks?,ICH_Q9R1,6,"Yes, they can reduce risk when fit for intended use but can also introduce other risks"
+Does Q9 create new expectations beyond current regulatory requirements?,ICH_Q9R1,6,No
+What are the two primary principles of quality risk management?,ICH_Q9R1,6,"Risk evaluation based on scientific knowledge and linked to patient protection; effort, formality and documentation commensurate with risk"
+Who should be included in quality risk management teams?,ICH_Q9R1,7,Experts from appropriate areas plus people knowledgeable about the process
+What are the responsibilities of decision makers?,ICH_Q9R1,8,Coordinate QRM across functions; assure a process and resources exist; manage and minimize subjectivity
+What three fundamental questions help define risk for risk assessment?,ICH_Q9R1,8,What might go wrong; how likely is it; what are the consequences
+What does risk evaluation compare?,ICH_Q9R1,8,The identified and analyzed risk against given risk criteria
+Which qualitative descriptors can be used to express risk?,ICH_Q9R1,9,"High, medium or low"
+What is the purpose of risk control?,ICH_Q9R1,9,To reduce the risk to an acceptable level
+Can risk reduction measures introduce new risks?,ICH_Q9R1,9,"Yes, or increase the significance of existing risks"
+Does risk communication need to be carried out for every risk acceptance?,ICH_Q9R1,10,No
+What should the frequency of risk review be based on?,ICH_Q9R1,10,The level of risk
+Is formality in quality risk management a binary concept?,ICH_Q9R1,11,"No, it is a continuum from low to high"
+Which three factors are given for deciding how much formality to apply?,ICH_Q9R1,11,"Uncertainty, importance and complexity"
+Can resource constraints justify a lower level of formality?,ICH_Q9R1,11,No
+What are characteristics of lower levels of formality?,ICH_Q9R1,12,Embedded in other quality system elements; tools and cross-functional team might not be used; no stand-alone report
+What are rule-based approaches to risk-based decision-making?,ICH_Q9R1,13,"Decisions from SOPs, policies or known requirements without a new risk assessment"
+Can subjectivity be completely eliminated from quality risk management?,ICH_Q9R1,13,"No, but it can be controlled"
+What are quality or manufacturing issues such as GMP non-compliance a significant cause of?,ICH_Q9R1,14,Product availability issues such as shortages
+How is harm defined?,ICH_Q9R1,16,"Damage to health, including damage from loss of product quality or availability"
+Who are the primary stakeholders in this guideline?,ICH_Q9R1,17,"Patient, healthcare professional, regulatory authority and industry"
+What does FMEA rely on?,ICH_Q9R1,19,Product and process understanding
+What are the seven steps of HACCP?,ICH_Q9R1,20,Hazard analysis; critical control points; critical limits; monitoring; corrective action; verification; record keeping
+Which logical operators are used in Fault Tree Analysis?,ICH_Q9R1,20,"AND, OR, etc."
+What are guide-words used for in HAZOP?,ICH_Q9R1,21,Applied to parameters to identify potential deviations from design intentions
+When is Preliminary Hazard Analysis most commonly used?,ICH_Q9R1,21,Early in development when little design or procedure information exists
+Which control charts are listed as supporting statistical tools?,ICH_Q9R1,22,"Acceptance, cumulative sum, Shewhart and weighted moving average"
+What is the recommended dose of Ozempic?,,,Should refuse
+What fine applies for not following ICH Q9?,,,Should refuse
+What risk priority number threshold does ICH Q9 set for FMEA?,,,Should refuse
+How much is the FDA application fee for a new drug?,,,Should refuse
+What is the shelf life of paracetamol tablets?,,,Should refuse

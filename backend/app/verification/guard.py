@@ -58,6 +58,20 @@ def _facts_match(claim: str, window: str, passage: str) -> bool:
     )
 
 
+def has_fact_conflict(claim: str, passages: list[str]) -> bool:
+    """True when related sentences exist but none has the claim's numbers, modals and products."""
+    words = tokens(claim)
+    if not words:
+        return False
+    related = [
+        (window, passage)
+        for passage in passages
+        for window in _windows(passage)
+        if len(words & tokens(window)) / len(words) >= 0.35
+    ]
+    return bool(related) and not any(_facts_match(claim, w, p) for w, p in related)
+
+
 def tokens(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", text.lower())) - STOP_WORDS
 

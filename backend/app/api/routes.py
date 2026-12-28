@@ -25,7 +25,7 @@ from app.retrieval.bm25 import BM25Index
 from app.retrieval.rrf import reciprocal_rank_fusion
 from app.retrieval.vector import VectorIndex
 from app.regulatory import RegulatoryRepository, compare_requirements, extract_requirements
-from app.verification.guard import verify_answer
+from app.verification.guard import has_fact_conflict, split_claims, verify_answer
 
 router = APIRouter()
 
@@ -653,23 +653,32 @@ def run_evaluation(request: EvaluationRequest):
 
 
 def _keep_supported(answer: str, citations: list[dict]) -> tuple[str, dict, list[str]]:
-    """Return only the claims that passed the check, or abstain if none did."""
+    """Drop sentences that conflict with the evidence; abstain if nothing is supported."""
     verification = verify_answer(answer, citations)
     claims = verification["claims"]
-    kept = [claim for claim in claims if claim["status"] == "supported"]
-    removed = [claim["claim"] for claim in claims if claim["status"] != "supported"]
-    if claims and not removed:
+    if not claims:
         return answer, verification, []
-    if not kept:
+    passages = [item["passage"] for item in citations]
+    conflicting = {
+        claim["claim"]
+        for claim in claims
+        if claim["status"] != "supported" and has_fact_conflict(claim["claim"], passages)
+    }
+    lines = []
+    for line in answer.splitlines():
+        sentences = re.split(r"(?<=[.!?])\s+(?!\[)|(?<=\])\s+(?=[A-Z])", line)
+        kept = [part for part in sentences if not conflicting.intersection(split_claims(part))]
+        if kept or not line.strip():
+            lines.append(" ".join(kept))
+    filtered = "\n".join(lines).strip()
+    result = verify_answer(filtered, citations)
+    if not any(claim["status"] == "supported" for claim in result["claims"]):
         message = (
             "## Insufficient evidence\n\nThe retrieved passages do not support an answer. "
             "Please check the cited pages or rephrase the question."
         )
-        return message, verify_answer("", []), removed
-    filtered = "\n".join(
-        f"- {claim['claim']}. [Source {claim['supporting_evidence'][0]['source']}]" for claim in kept
-    )
-    return filtered, verify_answer(filtered, citations), removed
+        return message, verify_answer("", []), [claim["claim"] for claim in claims]
+    return filtered, result, sorted(conflicting)
 
 
 @router.post("/api/chat")
