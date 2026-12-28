@@ -3,12 +3,12 @@ import uuid
 from typing import Iterable
 
 
-HEADING_PATTERN = re.compile(
-    r"^\s*(?:"
-    r"(?:[0-9]+(?:\.[0-9]+)*[.\s]+)|"
-    r"(?:[A-Z][A-Z0-9\s/&()'-]{3,}:?)"
-    r")",
-)
+# "4.2 Posology" or "4. CLINICAL PARTICULARS": section number, then a capitalised title.
+NUMBERED_HEADING = re.compile(r"^(?:1?\d(?:\.\d{1,2})+\.?|1?\d\.)\s+[A-Z][A-Za-z].*$")
+# A section number alone on its line; the title follows on the next line.
+NUMBER_ONLY = re.compile(r"^(?:1?\d(?:\.\d{1,2})+\.?|1?\d\.)$")
+# A whole line in capitals, at least two words.
+CAPS_HEADING = re.compile(r"^[A-Z][A-Z0-9/&()'\-]*(?:\s+[A-Z0-9/&()'\-]+)+:?$")
 
 
 def fixed_window(text: str, chunk_size: int = 1000, overlap: int = 150) -> list[dict]:
@@ -62,12 +62,20 @@ def fixed_window_pages(pages: Iterable[tuple[int, str]], chunk_size: int = 1000,
 
 def _looks_like_heading(line: str) -> bool:
     stripped = line.strip()
-    if not stripped or len(stripped) > 160:
+    if not stripped or len(stripped) > 160 or len(stripped.split()) > 18:
         return False
-    if HEADING_PATTERN.match(stripped):
-        words = stripped.split()
-        return len(words) <= 18
-    return False
+    if stripped.endswith((".", ",", ";")):
+        return False
+    return bool(NUMBERED_HEADING.match(stripped) or CAPS_HEADING.match(stripped))
+
+
+def _is_split_title(line: str) -> bool:
+    return (
+        line[:1].isupper()
+        and len(line) <= 120
+        and len(line.split()) <= 14
+        and not line.endswith((".", ",", ";"))
+    )
 
 
 def structure_aware(pages: Iterable[tuple[int, str]], chunk_size: int = 1000, overlap: int = 150) -> list[dict]:
@@ -76,45 +84,54 @@ def structure_aware(pages: Iterable[tuple[int, str]], chunk_size: int = 1000, ov
     if overlap < 0 or overlap >= chunk_size:
         raise ValueError("overlap must be non-negative and smaller than chunk_size")
 
-    sections: list[dict] = []
-    current_title: str | None = None
-    current_page = 1
-    current_parts: list[str] = []
+    lines = [
+        (page_number, raw.strip())
+        for page_number, page_text in pages
+        for raw in page_text.splitlines()
+        if raw.strip()
+    ]
 
-    def flush():
-        text = "\n".join(current_parts).strip()
-        if text:
-            sections.append(
-                {"text": text, "section_title": current_title, "page_number": current_page}
-            )
-
-    for page_number, page_text in pages:
-        for raw_line in page_text.splitlines():
-            line = raw_line.strip()
-            if not line:
-                continue
-            if _looks_like_heading(line):
-                flush()
-                current_parts = []
-                current_title = line
-                current_page = page_number
-            else:
-                if not current_parts:
-                    current_page = page_number
-                current_parts.append(line)
-    flush()
+    # Each section keeps its own lines and the page every line came from.
+    sections: list[tuple[str | None, list[tuple[int, str]]]] = [(None, [])]
+    index = 0
+    while index < len(lines):
+        page_number, line = lines[index]
+        following = lines[index + 1][1] if index + 1 < len(lines) else ""
+        if NUMBER_ONLY.match(line) and _is_split_title(following):
+            sections.append((f"{line} {following}", [(page_number, line), lines[index + 1]]))
+            index += 2
+            continue
+        if _looks_like_heading(line):
+            sections.append((line, []))
+        sections[-1][1].append((page_number, line))
+        index += 1
 
     chunks = []
-    for section in sections:
-        windows = fixed_window(section["text"], chunk_size, overlap)
-        for window in windows:
-            chunks.append(
-                {
-                    "text": window["text"],
-                    "section_title": section["section_title"],
-                    "page_number": section["page_number"],
-                }
-            )
+    for title, section_lines in sections:
+        if not section_lines:
+            continue
+        text = "\n".join(line for _, line in section_lines)
+        spans, cursor = [], 0
+        for page_number, line in section_lines:
+            spans.append((cursor, cursor + len(line), page_number))
+            cursor += len(line) + 1
+        start = 0
+        while start < len(text):
+            end = min(start + chunk_size, len(text))
+            touched = [page for low, high, page in spans if low < end and high > start]
+            body = text[start:end].strip()
+            if body and touched:
+                chunks.append(
+                    {
+                        "text": body,
+                        "section_title": title,
+                        "page_number": touched[0],
+                        "page_end": touched[-1],
+                    }
+                )
+            if end == len(text):
+                break
+            start = end - overlap
     return chunks
 
 

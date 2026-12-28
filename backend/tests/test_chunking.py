@@ -74,3 +74,19 @@ def test_fixed_window_does_not_split_dose_quantity():
     text = "The recommended dose is 125 mg/kg once daily."
     chunks = fixed_window(text, chunk_size=24, overlap=3)
     assert "125 mg/kg" in " ".join(chunk["text"] for chunk in chunks)
+
+
+def test_dose_lines_are_not_headings_and_pages_are_tracked():
+    from app.chunking.chunkers import structure_aware
+
+    chunks = structure_aware(
+        [
+            (1, "4.2 Posology and method of administration\nThe starting dose is\n0.25 mg once weekly."),
+            (2, "4.3\nContraindications\nHypersensitivity to the active substance."),
+        ]
+    )
+
+    assert "0.25 mg once weekly." in chunks[0]["text"]
+    assert chunks[0]["section_title"].startswith("4.2")
+    assert chunks[1]["section_title"] == "4.3 Contraindications"
+    assert chunks[1]["page_number"] == 2

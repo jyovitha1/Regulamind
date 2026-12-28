@@ -465,34 +465,28 @@ def bm25_search(request: BM25SearchRequest):
     }
 
 
+def _hybrid_retrieve(query: str, top_k: int, document_id: str | None, rrf_k: int = 60):
+    chunks = [
+        chunk
+        for record in repository.list()
+        if not document_id or record["id"] == document_id
+        for chunk in chunk_repository.list_for_document(record["id"])
+    ]
+    bm25_index.rebuild(chunks)
+    bm25_results = bm25_index.search(query, top_k=top_k, document_id=document_id)
+    query_embedding = embedding_service.encode([query])[0]
+    vector_results = vector_index.search(query_embedding, top_k=top_k, document_id=document_id)
+    fused = reciprocal_rank_fusion([bm25_results, vector_results], k=rrf_k, top_k=top_k)
+    return bm25_results, vector_results, fused
+
+
 @router.post("/api/search/hybrid")
 def hybrid_search(request: HybridSearchRequest):
     if request.document_id and not repository.get(request.document_id):
         raise HTTPException(status_code=404, detail="Document not found")
 
-    chunks = [
-        chunk
-        for record in repository.list()
-        if not request.document_id or record["id"] == request.document_id
-        for chunk in chunk_repository.list_for_document(record["id"])
-    ]
-    bm25_index.rebuild(chunks)
-    bm25_results = bm25_index.search(
-        request.query,
-        top_k=request.top_k,
-        document_id=request.document_id,
-    )
-
-    query_embedding = embedding_service.encode([request.query])[0]
-    vector_results = vector_index.search(
-        query_embedding,
-        top_k=request.top_k,
-        document_id=request.document_id,
-    )
-    fused = reciprocal_rank_fusion(
-        [bm25_results, vector_results],
-        k=request.rrf_k,
-        top_k=request.top_k,
+    bm25_results, vector_results, fused = _hybrid_retrieve(
+        request.query, request.top_k, request.document_id, request.rrf_k
     )
     return {
         "query": request.query,
@@ -658,6 +652,26 @@ def run_evaluation(request: EvaluationRequest):
     }
 
 
+def _keep_supported(answer: str, citations: list[dict]) -> tuple[str, dict, list[str]]:
+    """Return only the claims that passed the check, or abstain if none did."""
+    verification = verify_answer(answer, citations)
+    claims = verification["claims"]
+    kept = [claim for claim in claims if claim["status"] == "supported"]
+    removed = [claim["claim"] for claim in claims if claim["status"] != "supported"]
+    if claims and not removed:
+        return answer, verification, []
+    if not kept:
+        message = (
+            "## Insufficient evidence\n\nThe retrieved passages do not support an answer. "
+            "Please check the cited pages or rephrase the question."
+        )
+        return message, verify_answer("", []), removed
+    filtered = "\n".join(
+        f"- {claim['claim']}. [Source {claim['supporting_evidence'][0]['source']}]" for claim in kept
+    )
+    return filtered, verify_answer(filtered, citations), removed
+
+
 @router.post("/api/chat")
 async def chat(request: ChatRequest):
     if request.document_id and not repository.get(request.document_id):
@@ -749,13 +763,14 @@ async def chat(request: ChatRequest):
         }
         for index, result in enumerate(retrieved, start=1)
     ]
-    verification = verify_answer(answer, citations)
+    answer, verification, removed_claims = _keep_supported(answer, citations)
     response = {
+        "removed_claims": removed_claims,
         "answer": answer,
         "citations": citations,
         "verification": verification,
         "evidence": evidence,
-        "evidence_insufficient": not evidence,
+        "evidence_insufficient": not verification["claims"],
     }
     audit_repository.create(
         "chat",

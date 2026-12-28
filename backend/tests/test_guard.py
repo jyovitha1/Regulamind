@@ -114,3 +114,31 @@ def test_verification_api():
     )
     assert response.status_code == 200
     assert response.json()["claims"]
+
+
+def test_wrong_dose_modal_and_product_are_not_supported():
+    evidence = [
+        "The maintenance dose of Ozempic is 1 mg once weekly. "
+        "Patients may increase the dose after four weeks."
+    ]
+    for claim in (
+        "The maintenance dose of Ozempic is 25 mg once weekly.",
+        "Patients must increase the dose after four weeks.",
+        "The maintenance dose of Wegovy is 1 mg once weekly.",
+    ):
+        assert verify_answer(claim, evidence)["claims"][0]["status"] != "supported", claim
+    correct = verify_answer("The maintenance dose of Ozempic is 1 mg once weekly.", evidence)
+    assert correct["claims"][0]["status"] == "supported"
+
+
+def test_chat_keeps_only_supported_claims():
+    from app.api.routes import _keep_supported
+
+    citations = [{"source": 1, "passage": "The maintenance dose of Ozempic is 1 mg once weekly."}]
+    answer, _, removed = _keep_supported(
+        "The maintenance dose of Ozempic is 1 mg once weekly. "
+        "The maintenance dose of Ozempic is 25 mg once weekly.",
+        citations,
+    )
+    assert "1 mg" in answer and "25 mg" not in answer
+    assert len(removed) == 1

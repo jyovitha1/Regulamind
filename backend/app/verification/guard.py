@@ -23,6 +23,41 @@ PROCESS_STATEMENTS_RE = re.compile(
 )
 
 
+PRODUCT_NAMES = (
+    "ozempic", "wegovy", "rybelsus", "mounjaro", "trulicity", "victoza", "jardiance",
+    "eliquis", "keytruda", "semaglutide", "tirzepatide", "dulaglutide", "liraglutide",
+    "empagliflozin", "apixaban", "pembrolizumab",
+)
+NUMBER_RE = re.compile(
+    r"(?<![\w.])(\d+(?:\.\d+)?)\s*(mg|mcg|microgram|g|ml|%|week|day|month|year|hour)?s?(?![\w.]*\d)",
+    re.I,
+)
+MODAL_RE = re.compile(r"\b(must|shall|should|may)\b", re.I)
+
+
+def _quantities(text: str) -> set[tuple[str, str]]:
+    return {(number, unit.lower()) for number, unit in NUMBER_RE.findall(text)}
+
+
+def _modals(text: str) -> set[str]:
+    return {"must" if word.lower() == "shall" else word.lower() for word in MODAL_RE.findall(text)}
+
+
+def _windows(passage: str) -> list[str]:
+    """Single sentences and neighbouring pairs, so facts must appear close together."""
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", re.sub(r"\s+", " ", passage).strip()) if s]
+    return sentences + [" ".join(pair) for pair in zip(sentences, sentences[1:])]
+
+
+def _facts_match(claim: str, window: str, passage: str) -> bool:
+    lowered = passage.lower()
+    return (
+        _quantities(claim) <= _quantities(window)
+        and _modals(claim) <= _modals(window)
+        and all(name in lowered for name in PRODUCT_NAMES if name in claim.lower())
+    )
+
+
 def tokens(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", text.lower())) - STOP_WORDS
 
@@ -104,23 +139,33 @@ def verify_claim(claim: str, evidence_passages: list) -> dict:
         passage = str(metadata.get("passage") or metadata.get("text") or "")
         if not passage:
             continue
-        passage_tokens = tokens(passage)
-        overlap = claim_tokens.intersection(passage_tokens)
-        ratio = len(overlap) / len(claim_tokens) if claim_tokens else 0
-        passage_negated = any(term in f" {passage.lower()} " for term in negation_terms)
+        # Judge the closest sentence or pair, preferring one whose facts match.
+        ratio, facts_ok, window = max(
+            (
+                (
+                    len(claim_tokens & tokens(window)) / len(claim_tokens) if claim_tokens else 0,
+                    _facts_match(claim, window, passage),
+                    window,
+                )
+                for window in _windows(passage)
+            ),
+            key=lambda item: (item[1] and item[0] >= 0.55, item[0], -len(item[2])),
+            default=(0, False, ""),
+        )
+        window_negated = any(term in f" {window.lower()} " for term in negation_terms)
         evidence_result = dict(metadata)
         evidence_result["passage"] = passage
-        if claim_negated != passage_negated and ratio >= 0.35:
+        if claim_negated != window_negated and ratio >= 0.35:
             contradictory.append(evidence_result)
-        elif ratio >= 0.55:
+        elif ratio >= 0.55 and facts_ok:
             supported.append(evidence_result)
         elif ratio >= 0.25:
             partial.append(evidence_result)
 
-    if contradictory:
-        status = "contradicted"
-    elif supported:
+    if supported:
         status = "supported"
+    elif contradictory:
+        status = "contradicted"
     elif partial:
         status = "partially_supported"
     else:
