@@ -49,3 +49,19 @@ The frontend is available on port 5173 and the backend API on port 8000. Populat
 - Claim verification, regulatory source lifecycle/workflows, production
   validation, and external-source synchronization remain separate domain/program
   work rather than features that can be safely inferred or marked complete.
+## Evaluation
+
+Tested on one guideline, ICH Q9(R1), using AI-drafted questions (`questions.csv`).
+
+- Correct page in the top 5: 26 of 27 answerable questions
+- Unanswerable questions refused: 5 of 5
+- 3 questions failed to run and are not counted
+
+To run it, start the backend, then run `python evaluate.py`.
+
+## Known limitations
+
+- Claim checks match words, numbers, modal words and product names, not meaning.
+- Some answers are incomplete or wrong. In one test, the app said resource limits can justify less formality; the guideline says they should not.
+- Tables get no special handling.
+- Tested on only one document so far.
